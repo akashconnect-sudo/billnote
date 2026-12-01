@@ -32,7 +32,7 @@
 | | |
 | --- | --- |
 | **Web** | [https://notebill.duckdns.org](https://notebill.duckdns.org) |
-| **Auth** | Email OTP on login & signup (password login still available) |
+| **Auth** | Password login + SMS OTP (MSG91); signup verifies mobile |
 | **API health** | `https://notebill.duckdns.org/api/v1/health/ready` (via Caddy) |
 
 ---
@@ -40,7 +40,7 @@
 ## Features
 
 - Multi-tenant businesses with role permissions
-- Email OTP authenticator for login and create-account
+- Password login + SMS OTP (India mobile via MSG91)
 - POS cart, GST helpers, charge / payments, printable receipts
 - Products, barcode lookup, stock screens
 - Redis-backed rate limits, sessions, and OTP codes
@@ -79,27 +79,19 @@ pnpm --filter @billnote/web dev
 - API: http://localhost:4000  
 - OpenAPI (if `EXPOSE_DOCS=true`): http://localhost:4000/docs  
 
-Without SMTP/SES configured, OTP emails log to the API console and the UI shows a **Dev OTP** in non-production.
-
-### Email OTP (production)
-
-Set one of:
+SMS OTP uses **MSG91** in production. Full steps: [`deploy/SMS-SETUP.md`](deploy/SMS-SETUP.md).
 
 ```env
-EMAIL_PROVIDER=ses
-EMAIL_FROM=BILLNOTE <noreply@your-verified-domain>
-# uses AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION
+SMS_PROVIDER=msg91
+MSG91_AUTH_KEY=...
+MSG91_TEMPLATE_ID=...
 ```
 
-or
+Local/dev without MSG91:
 
 ```env
-EMAIL_PROVIDER=smtp
-EMAIL_FROM=BILLNOTE <you@shop.com>
-SMTP_HOST=email-smtp.ap-south-1.amazonaws.com
-SMTP_PORT=587
-SMTP_USER=...
-SMTP_PASS=...
+SMS_PROVIDER=console
+SMS_EXPOSE_OTP=true
 ```
 
 ---
@@ -164,6 +156,6 @@ All money is integer **paise** (`bigint`). All quantities are integer **milli-un
 | 5 — Dashboard, sidebar, bills list | In progress |
 | UI R1 — Paper & Ink design system | Done |
 | DynamoDB + Redis prod on DuckDNS | Live |
-| Email OTP authenticator | Done |
+| SMS OTP (MSG91) + password login | Done |
 
 Not yet: R2 app shell polish, parties/purchases deep APIs (Phase 6), offline/desktop printers (Phase 7).

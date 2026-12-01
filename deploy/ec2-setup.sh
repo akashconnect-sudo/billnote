@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run on a fresh Ubuntu 24.04 EC2 in ap-south-1 after cloning the repo.
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Re-run with sudo"

@@ -19,8 +19,6 @@ if ! sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='billnot
   sudo -u postgres psql -c "CREATE DATABASE billnote_control OWNER billnote;"
 fi
 
-# Listen on all interfaces so Windows localhost can reach WSL Postgres/Redis if needed.
-# Default WSL redis binds 127.0.0.1 inside WSL; Windows reaches it via mirrored networking or port proxy.
 redis-cli CONFIG SET protected-mode no || true
 
 echo READY

@@ -7,9 +7,10 @@ import {
 } from '@nestjs/common'
 import { users } from '@billnote/db'
 import { fail, ok } from '../common/envelope.js'
-import { MailService } from '../mail/mail.service.js'
 import { RedisService } from '../redis/redis.service.js'
+import { SmsService } from '../sms/sms.service.js'
 import { AuthService } from './auth.service.js'
+import { toIndianE164 } from './phone.js'
 
 export type OtpPurpose = 'login' | 'signup'
 
@@ -26,102 +27,92 @@ export class OtpService {
 
   constructor(
     @Inject(RedisService) private readonly redis: RedisService,
-    @Inject(MailService) private readonly mail: MailService,
+    @Inject(SmsService) private readonly sms: SmsService,
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
   async request(input: {
-    email: string
+    phone: string
     purpose: OtpPurpose
     ip?: string
   }) {
-    const email = input.email.trim().toLowerCase()
-    if (!email.includes('@')) {
-      throw new BadRequestException(fail('VALIDATION', 'Enter a valid email address.'))
+    const phoneE164 = toIndianE164(input.phone)
+    if (!phoneE164) {
+      throw new BadRequestException(
+        fail('VALIDATION', 'Enter a valid Indian mobile like 9876543210 or +919876543210.'),
+      )
     }
 
-    const rate = await this.redis.hitRateLimit(`rl:otp:${email}`, 5, 60 * 15)
+    const rate = await this.redis.hitRateLimit(`rl:sms-otp:${phoneE164}`, 5, 60 * 15)
     if (!rate.allowed) {
       throw new UnauthorizedException(
         fail('RATE_LIMITED', 'Too many OTP requests. Try again in a few minutes.'),
       )
     }
 
-    const existing = await users.findUserByIdentifier(email)
+    const existing = await users.findUserByIdentifier(phoneE164)
     if (input.purpose === 'login' && (!existing || existing.status !== 'active' || existing.deletedAt)) {
       throw new UnauthorizedException(
-        fail('UNAUTHENTICATED', 'No account found for that email.'),
+        fail('UNAUTHENTICATED', 'No account found for that mobile number.'),
       )
     }
     if (input.purpose === 'signup' && existing) {
       throw new BadRequestException(
-        fail('CONFLICT', 'That email is already registered. Log in instead.'),
+        fail('CONFLICT', 'That mobile number is already registered. Log in instead.'),
       )
     }
 
     const code = String(randomInt(100000, 999999))
     const payload: StoredOtp = {
-      hash: this.hashCode(email, input.purpose, code),
+      hash: this.hashCode(phoneE164, input.purpose, code),
       attempts: 0,
       purpose: input.purpose,
     }
-    await this.redis.setJson(this.key(email, input.purpose), payload, this.ttlSeconds)
+    await this.redis.setJson(this.key(phoneE164, input.purpose), payload, this.ttlSeconds)
 
-    const subject =
-      input.purpose === 'signup'
-        ? 'Your BILLNOTE signup code'
-        : 'Your BILLNOTE login code'
-    const text = `Your BILLNOTE verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`
-    const html = `
-      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#14241a">
-        <p style="margin:0 0 12px;font-size:14px;letter-spacing:0.08em;text-transform:uppercase;color:#1d4d32;font-weight:700">BILLNOTE</p>
-        <h1 style="margin:0 0 8px;font-size:22px">Verification code</h1>
-        <p style="margin:0 0 20px;color:#4b6354">Use this code to ${
-          input.purpose === 'signup' ? 'create your account' : 'log in'
-        }. It expires in 10 minutes.</p>
-        <p style="margin:0 0 24px;font-size:32px;letter-spacing:0.35em;font-weight:700;color:#1d4d32">${code}</p>
-        <p style="margin:0;font-size:13px;color:#6b7f73">If you did not request this, you can ignore this email.</p>
-      </div>
-    `
-
-    const sent = await this.mail.send({ to: email, subject, text, html })
+    const sent = await this.sms.sendOtp({ phoneE164, code })
     const exposeCode =
-      process.env.NODE_ENV !== 'production' || process.env.EMAIL_EXPOSE_OTP === 'true'
+      process.env.NODE_ENV !== 'production' || process.env.SMS_EXPOSE_OTP === 'true'
 
     return ok({
       sent: sent.delivered || sent.provider === 'console',
       delivered: sent.delivered,
       provider: sent.provider,
+      phoneE164,
       expiresIn: this.ttlSeconds,
       ...(exposeCode ? { devCode: code } : {}),
     })
   }
 
   async verifyLogin(input: {
-    email: string
+    phone: string
     code: string
     platform?: string
     userAgent?: string
     ip?: string
   }) {
-    const email = input.email.trim().toLowerCase()
-    await this.assertValidCode(email, 'login', input.code)
+    const phoneE164 = toIndianE164(input.phone)
+    if (!phoneE164) {
+      throw new BadRequestException(fail('VALIDATION', 'Enter a valid Indian mobile number.'))
+    }
+    await this.assertValidCode(phoneE164, 'login', input.code)
 
-    const user = await users.findUserByIdentifier(email)
+    const user = await users.findUserByIdentifier(phoneE164)
     if (!user || user.status !== 'active' || user.deletedAt) {
-      throw new UnauthorizedException(fail('UNAUTHENTICATED', 'No account found for that email.'))
+      throw new UnauthorizedException(
+        fail('UNAUTHENTICATED', 'No account found for that mobile number.'),
+      )
     }
 
     await users.putLoginEvent({
       userId: user.id,
-      identifier: email,
+      identifier: phoneE164,
       success: true,
-      reason: 'otp',
+      reason: 'sms_otp',
       ip: input.ip,
       userAgent: input.userAgent,
     })
 
-    // reuse password login session creation via public login path after marking OTP ok
     return this.auth.completeOtpLogin({
       userId: user.id,
       platform: input.platform,
@@ -132,18 +123,23 @@ export class OtpService {
 
   async verifySignup(input: {
     fullName: string
-    email: string
+    phone: string
     password: string
     code: string
+    email?: string
     platform?: string
     userAgent?: string
     ip?: string
   }) {
-    const email = input.email.trim().toLowerCase()
-    await this.assertValidCode(email, 'signup', input.code)
+    const phoneE164 = toIndianE164(input.phone)
+    if (!phoneE164) {
+      throw new BadRequestException(fail('VALIDATION', 'Enter a valid Indian mobile number.'))
+    }
+    await this.assertValidCode(phoneE164, 'signup', input.code)
     return this.auth.signup({
       fullName: input.fullName,
-      email,
+      phoneE164,
+      email: input.email,
       password: input.password,
       platform: input.platform,
       userAgent: input.userAgent,
@@ -151,8 +147,8 @@ export class OtpService {
     })
   }
 
-  private async assertValidCode(email: string, purpose: OtpPurpose, code: string) {
-    const key = this.key(email, purpose)
+  private async assertValidCode(phoneE164: string, purpose: OtpPurpose, code: string) {
+    const key = this.key(phoneE164, purpose)
     const stored = await this.redis.getJson<StoredOtp>(key)
     if (!stored || stored.purpose !== purpose) {
       throw new UnauthorizedException(
@@ -166,7 +162,7 @@ export class OtpService {
       )
     }
 
-    const expected = this.hashCode(email, purpose, code.trim())
+    const expected = this.hashCode(phoneE164, purpose, code.trim())
     if (expected !== stored.hash) {
       stored.attempts += 1
       await this.redis.setJson(key, stored, this.ttlSeconds)
@@ -176,13 +172,13 @@ export class OtpService {
     await this.redis.del(key)
   }
 
-  private key(email: string, purpose: OtpPurpose) {
-    return `otp:${purpose}:${email}`
+  private key(phoneE164: string, purpose: OtpPurpose) {
+    return `otp:sms:${purpose}:${phoneE164}`
   }
 
-  private hashCode(email: string, purpose: OtpPurpose, code: string) {
+  private hashCode(phoneE164: string, purpose: OtpPurpose, code: string) {
     return createHash('sha256')
-      .update(`${purpose}:${email}:${code}:${process.env.JWT_ACCESS_SECRET ?? 'otp'}`)
+      .update(`${purpose}:${phoneE164}:${code}:${process.env.JWT_ACCESS_SECRET ?? 'otp'}`)
       .digest('hex')
   }
 }

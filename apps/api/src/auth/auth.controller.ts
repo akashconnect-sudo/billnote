@@ -41,20 +41,21 @@ const refreshSchema = z.object({
 })
 
 const otpRequestSchema = z.object({
-  email: z.string().email(),
+  phone: z.string().min(10).max(16),
   purpose: z.enum(['login', 'signup']),
 })
 
 const otpLoginSchema = z.object({
-  email: z.string().email(),
+  phone: z.string().min(10).max(16),
   code: z.string().min(4).max(8),
   platform: z.enum(['web', 'android', 'ios', 'windows', 'macos', 'linux']).optional(),
 })
 
 const otpSignupSchema = z.object({
   fullName: z.string().min(2).max(120),
-  email: z.string().email(),
+  phone: z.string().min(10).max(16),
   password: z.string().min(8).max(128),
+  email: z.string().email().optional(),
   code: z.string().min(4).max(8),
   platform: z.enum(['web', 'android', 'ios', 'windows', 'macos', 'linux']).optional(),
 })
@@ -114,10 +115,10 @@ export class AuthController {
   async requestOtp(@Body() body: unknown, @Req() req: AuthedRequest) {
     const parsed = otpRequestSchema.safeParse(body)
     if (!parsed.success) {
-      return fail('VALIDATION', 'Enter a valid email address.')
+      return fail('VALIDATION', 'Enter a valid Indian mobile number.')
     }
     return this.otp.request({
-      email: parsed.data.email,
+      phone: parsed.data.phone,
       purpose: parsed.data.purpose,
       ip: req.ip,
     })
@@ -131,7 +132,7 @@ export class AuthController {
   ) {
     const parsed = otpLoginSchema.safeParse(body)
     if (!parsed.success) {
-      return fail('VALIDATION', 'Enter your email and the 6-digit OTP.')
+      return fail('VALIDATION', 'Enter your mobile number and the 6-digit OTP.')
     }
     const result = await this.otp.verifyLogin({
       ...parsed.data,

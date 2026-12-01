@@ -7,6 +7,8 @@ export interface PrismaClientConstructor {
    *
    * Type-safe database client for TypeScript
    * @example
+   * ```
+   *
    */
     new <Options extends Prisma.PrismaClientOptions = Prisma.PrismaClientOptions, LogOpts extends LogOptions<Options> = LogOptions<Options>, OmitOpts extends Prisma.PrismaClientOptions['omit'] = Options extends {
         omit: infer U;
