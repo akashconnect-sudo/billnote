@@ -41,7 +41,7 @@ export default function LoginPage() {
     }
     if (result.data?.devCode) setDevCode(result.data.devCode)
     if (result.data && result.data.delivered === false && !result.data.devCode) {
-      setError('OTP created, but SMS is not configured (set SMS_PROVIDER=msg91).')
+      setError('OTP created, but SMS is not configured (set SMS_PROVIDER=sns).')
     }
     setStep('otp')
   }

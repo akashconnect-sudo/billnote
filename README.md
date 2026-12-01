@@ -79,15 +79,14 @@ pnpm --filter @billnote/web dev
 - API: http://localhost:4000  
 - OpenAPI (if `EXPOSE_DOCS=true`): http://localhost:4000/docs  
 
-SMS OTP uses **MSG91** in production. Full steps: [`deploy/SMS-SETUP.md`](deploy/SMS-SETUP.md).
+SMS OTP uses **AWS SNS** by default. Full steps: [`deploy/SMS-SETUP.md`](deploy/SMS-SETUP.md).
 
 ```env
-SMS_PROVIDER=msg91
-MSG91_AUTH_KEY=...
-MSG91_TEMPLATE_ID=...
+SMS_PROVIDER=sns
+AWS_REGION=ap-south-1
 ```
 
-Local/dev without MSG91:
+Local/dev without SMS spend:
 
 ```env
 SMS_PROVIDER=console

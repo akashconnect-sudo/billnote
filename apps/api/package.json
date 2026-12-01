@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-sns": "^3.1182.0",
     "@billnote/config": "workspace:*",
     "@billnote/db": "workspace:*",
     "@billnote/shared": "workspace:*",

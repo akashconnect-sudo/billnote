@@ -1,13 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common'
+import { PublishCommand, SNSClient } from '@aws-sdk/client-sns'
 
 @Injectable()
 export class SmsService {
   private readonly logger = new Logger(SmsService.name)
 
-  private provider(): 'msg91' | 'console' {
+  private provider(): 'sns' | 'msg91' | 'console' {
     const configured = (process.env.SMS_PROVIDER ?? '').toLowerCase()
-    if (configured === 'msg91' || configured === 'console') return configured
+    if (configured === 'sns' || configured === 'msg91' || configured === 'console') {
+      return configured
+    }
     if (process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID) return 'msg91'
+    if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) return 'sns'
     return 'console'
   }
 
@@ -16,13 +20,58 @@ export class SmsService {
     code: string
   }): Promise<{ delivered: boolean; provider: string }> {
     const provider = this.provider()
-    const mobile = input.phoneE164.replace(/\D/g, '') // 91XXXXXXXXXX
 
     if (provider === 'console') {
       this.logger.warn(`SMS_PROVIDER=console — OTP to ${input.phoneE164}: ${input.code}`)
       return { delivered: false, provider }
     }
 
+    if (provider === 'sns') {
+      return this.sendViaSns(input)
+    }
+
+    return this.sendViaMsg91(input)
+  }
+
+  private async sendViaSns(input: {
+    phoneE164: string
+    code: string
+  }): Promise<{ delivered: boolean; provider: string }> {
+    const region = process.env.AWS_REGION ?? 'ap-south-1'
+    const senderId = process.env.SNS_SENDER_ID // optional, e.g. BILLNOTE (max 11 chars, where supported)
+    const client = new SNSClient({ region })
+
+    const message = `Your BILLNOTE OTP is ${input.code}. Valid for 10 minutes. Do not share this code.`
+
+    await client.send(
+      new PublishCommand({
+        PhoneNumber: input.phoneE164,
+        Message: message,
+        MessageAttributes: {
+          'AWS.SNS.SMS.SMSType': {
+            DataType: 'String',
+            StringValue: 'Transactional',
+          },
+          ...(senderId
+            ? {
+                'AWS.SNS.SMS.SenderID': {
+                  DataType: 'String',
+                  StringValue: senderId,
+                },
+              }
+            : {}),
+        },
+      }),
+    )
+
+    return { delivered: true, provider: 'sns' }
+  }
+
+  private async sendViaMsg91(input: {
+    phoneE164: string
+    code: string
+  }): Promise<{ delivered: boolean; provider: string }> {
+    const mobile = input.phoneE164.replace(/\D/g, '')
     const authKey = process.env.MSG91_AUTH_KEY
     const templateId = process.env.MSG91_TEMPLATE_ID
     if (!authKey || !templateId) {

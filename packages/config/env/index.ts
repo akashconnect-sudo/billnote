@@ -21,11 +21,12 @@ const envSchema = z.object({
     .optional()
     .transform((value) => value === 'true'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  SMS_PROVIDER: z.enum(['msg91', 'console']).optional(),
+  SMS_PROVIDER: z.enum(['sns', 'msg91', 'console']).optional(),
   SMS_EXPOSE_OTP: z
     .string()
     .optional()
     .transform((value) => value === 'true'),
+  SNS_SENDER_ID: z.string().optional(),
   MSG91_AUTH_KEY: z.string().optional(),
   MSG91_TEMPLATE_ID: z.string().optional(),
 })
